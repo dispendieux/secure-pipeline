@@ -59,7 +59,7 @@ En mars 2026, 76 des 77 tags de `trivy-action` ont été réécrits pour voler l
 .github/workflows/ci.yml          le pipeline se teste lui-même
 scripts/install-tools.sh          installeur vérifié (SHA-256 + Sigstore)
 policy/                           politiques Rego + tests unitaires
-semgrep-rules/                    règles Semgrep maison
+semgrep-rules/                    règles Semgrep maison (dont 2 nées de faux négatifs sur vuln-lab)
 tests/fixtures/                   mauvais exemples qui doivent échouer
 docs/                             incident Trivy, décisions
 ```

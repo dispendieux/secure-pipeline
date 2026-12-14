@@ -30,7 +30,7 @@ rules:
           - pattern: $DB.$METHOD(`...${$X}...`, ...)
       - metavariable-regex:
           metavariable: $METHOD
-          regex: ^(query|prepare|exec|run|all|get|raw)$
+          regex: ^(query|prepare|run|all|get|raw)$
       - pattern-not: $DB.$METHOD("..." + "...", ...)
 
   - id: sql-string-concat-py
@@ -47,3 +47,47 @@ rules:
       - pattern: $CUR.execute(f"...", ...)
       - pattern: $CUR.execute("..." % $X, ...)
       - pattern: $CUR.execute("...".format(...), ...)
+
+  - id: command-injection-child-process
+    message: >-
+      Commande shell construite avec une valeur dynamique : risque d'injection de commande.
+      Utiliser execFile/spawn avec un tableau d'arguments, et valider l'entrée.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp: "A03:2021 - Injection"
+      origin: "Ajoutée après un faux négatif sur vuln-lab (VULN-06) : la règle communautaire n'est pas en ERROR."
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec($A + $B, ...)
+          - pattern: $CP.execSync($A + $B, ...)
+          - pattern: $CP.exec(`...${$X}...`, ...)
+          - pattern: $CP.execSync(`...${$X}...`, ...)
+          - pattern: exec($A + $B, ...)
+          - pattern: execSync($A + $B, ...)
+          - pattern: exec(`...${$X}...`, ...)
+          - pattern: execSync(`...${$X}...`, ...)
+      - pattern-not: $F("..." + "...", ...)
+
+  - id: jwt-hardcoded-secret
+    message: >-
+      Secret JWT codé en dur : quiconque lit le code peut forger des jetons.
+      Lire le secret depuis l'environnement ou un coffre.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+      origin: "Ajoutée après un faux négatif sur vuln-lab (VULN-04) : Gitleaks ne l'a pas vu, faible entropie."
+    patterns:
+      - pattern-either:
+          - pattern: $JWT.sign($P, "...", ...)
+          - pattern: $JWT.verify($T, "...", ...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $JWT.sign($P, $S, ...)
+                  - pattern: $JWT.verify($T, $S, ...)
+              - pattern-inside: |
+                  const $S = "...";
+                  ...
