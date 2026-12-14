@@ -26,9 +26,12 @@ rules:
       owasp: "A03:2021 - Injection"
     patterns:
       - pattern-either:
-          - pattern: $DB.query($A + $B, ...)
-          - pattern: $DB.query(`...${$X}...`, ...)
-      - pattern-not: $DB.query("..." + "...", ...)
+          - pattern: $DB.$METHOD($A + $B, ...)
+          - pattern: $DB.$METHOD(`...${$X}...`, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(query|prepare|exec|run|all|get|raw)$
+      - pattern-not: $DB.$METHOD("..." + "...", ...)
 
   - id: sql-string-concat-py
     message: >-
