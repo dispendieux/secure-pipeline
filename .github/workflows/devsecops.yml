@@ -55,7 +55,7 @@ jobs:
         run: |
           cfg=()
           [ -f .gitleaks.toml ] && cfg=(--config .gitleaks.toml)
-          .bin/gitleaks git . "${cfg[@]}" --redact --no-banner \
+          .bin/gitleaks git . "${cfg[@]}" --redact --no-banner --verbose \
             --report-format sarif --report-path gitleaks.sarif
       - name: Publier le SARIF
         if: always() && github.event.repository.visibility == 'public'
@@ -95,7 +95,7 @@ jobs:
             --config p/owasp-top-ten --config p/javascript --config p/python \
             --config "$PIPELINE_DIR/semgrep-rules" \
             --exclude "$PIPELINE_DIR" --exclude tests/fixtures \
-            --metrics off --sarif --output semgrep.sarif \
+            --metrics off --sarif-output semgrep.sarif \
             --severity ERROR --error
       - name: Publier le SARIF
         if: always() && github.event.repository.visibility == 'public'
@@ -144,6 +144,14 @@ jobs:
             --skip-dirs "$PIPELINE_DIR" --skip-dirs tests/fixtures \
             --severity "$SEVERITY" --ignore-unfixed \
             --format sarif --output trivy.sarif --exit-code 1
+      - name: Afficher les findings Trivy dans le log
+        if: failure()
+        env:
+          SEVERITY: ${{ inputs.trivy-severity }}
+        run: |
+          .bin/trivy fs . --scanners vuln,misconfig \
+            --skip-dirs "$PIPELINE_DIR" --skip-dirs tests/fixtures \
+            --severity "$SEVERITY" --ignore-unfixed --skip-db-update --format table
       - name: Publier le SARIF
         if: always() && github.event.repository.visibility == 'public'
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
