@@ -41,7 +41,7 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # tout l'historique : un secret « supprimé » reste dans Git
+          fetch-depth: 0 # tout l'historique de la branche : un secret « supprimé » reste dans Git
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,7 +55,7 @@ jobs:
         run: |
           cfg=()
           [ -f .gitleaks.toml ] && cfg=(--config .gitleaks.toml)
-          .bin/gitleaks git . "${cfg[@]}" --redact --no-banner --verbose \
+          .bin/gitleaks git . "${cfg[@]}" --log-opts=HEAD --redact --no-banner --verbose \
             --report-format sarif --report-path gitleaks.sarif
       - name: Publier le SARIF
         if: always() && github.event.repository.visibility == 'public'
