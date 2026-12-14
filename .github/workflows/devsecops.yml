@@ -50,7 +50,7 @@ jobs:
           path: ${{ env.PIPELINE_DIR }}
           persist-credentials: false
       - name: Installer Gitleaks (empreinte vérifiée)
-        run: "$PIPELINE_DIR/scripts/install-tools.sh gitleaks"
+        run: '"$PIPELINE_DIR"/scripts/install-tools.sh gitleaks'
       - name: Scanner l'historique complet
         run: |
           cfg=()
@@ -134,7 +134,7 @@ jobs:
         with:
           cosign-release: v3.1.6
       - name: Installer Trivy (empreinte + signature Sigstore vérifiées)
-        run: "$PIPELINE_DIR/scripts/install-tools.sh trivy"
+        run: '"$PIPELINE_DIR"/scripts/install-tools.sh trivy'
       - name: Scanner dépendances, secrets de config et IaC
         env:
           SEVERITY: ${{ inputs.trivy-severity }}

@@ -12,21 +12,35 @@ rules:
       - pattern-either:
           - pattern: $EL.innerHTML = $X
           - pattern: $EL.outerHTML = $X
-      - pattern-not: $EL.$PROP = "..."
-      - pattern-not: $EL.$PROP = `...`
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
 
-  - id: sql-string-concat
+  - id: sql-string-concat-js
     message: >-
-      Requête SQL construite par concaténation : risque d'injection SQL.
+      Requête SQL construite par concaténation ou interpolation : risque d'injection SQL.
       Utiliser une requête paramétrée.
     severity: ERROR
-    languages: [javascript, typescript, python]
+    languages: [javascript, typescript]
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query($A + $B, ...)
+          - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern-not: $DB.query("..." + "...", ...)
+
+  - id: sql-string-concat-py
+    message: >-
+      Requête SQL construite par concaténation, formatage ou f-string : risque d'injection SQL.
+      Utiliser une requête paramétrée.
+    severity: ERROR
+    languages: [python]
     metadata:
       cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
       owasp: "A03:2021 - Injection"
     pattern-either:
-      - pattern: $DB.query("..." + $X, ...)
-      - pattern: $DB.query(`...${$X}...`, ...)
       - pattern: $CUR.execute("..." + $X, ...)
-      - pattern: $CUR.execute(f"...{$X}...", ...)
+      - pattern: $CUR.execute(f"...", ...)
       - pattern: $CUR.execute("..." % $X, ...)
+      - pattern: $CUR.execute("...".format(...), ...)
