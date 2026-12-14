@@ -1,0 +1,49 @@
+# Le pipeline se teste lui-même : il passe ses propres contrôles, et ses politiques ont des tests unitaires.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    uses: ./.github/workflows/devsecops.yml
+    with:
+      pipeline-ref: ${{ github.sha }}
+    permissions:
+      contents: read
+      security-events: write
+
+  policy-tests:
+    name: Tests unitaires des politiques
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/install-tools.sh conftest
+      - name: conftest verify
+        run: .bin/conftest verify --policy policy
+      - name: Les mauvais exemples doivent échouer
+        run: |
+          if .bin/conftest test --policy policy --namespace workflows tests/fixtures/workflow-bad.yml; then
+            echo "La politique workflows aurait dû refuser le mauvais exemple"; exit 1
+          fi
+          if .bin/conftest test --policy policy --namespace docker --parser dockerfile tests/fixtures/Dockerfile.bad; then
+            echo "La politique docker aurait dû refuser le mauvais exemple"; exit 1
+          fi
+          .bin/conftest test --policy policy --namespace docker --parser dockerfile tests/fixtures/Dockerfile.good

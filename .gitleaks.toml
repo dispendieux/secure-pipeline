@@ -1,0 +1,7 @@
+# Règles par défaut de Gitleaks + exceptions documentées.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixtures de test : exemples volontairement faux"
+paths = ['''^tests/fixtures/''']

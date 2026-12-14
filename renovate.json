@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
+  "minimumReleaseAge": "5 days",
+  "internalChecksFilter": "strict",
+  "labels": ["dependencies", "supply-chain"],
+  "packageRules": [
+    {
+      "description": "Trivy : jamais les versions compromises de mars 2026",
+      "matchPackageNames": ["aquasecurity/trivy", "aquasecurity/trivy-action", "aquasecurity/setup-trivy"],
+      "allowedVersions": "!/^v?0\\.69\\.[456]$/"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions épinglées dans scripts/install-tools.sh (l'empreinte SHA-256 est à mettre à jour à la main, volontairement)",
+      "managerFilePatterns": ["/^scripts/install-tools\\.sh$/"],
+      "matchStrings": ["(?<depName>GITLEAKS|TRIVY|CONFTEST|ACTIONLINT)_VERSION=\"(?<currentValue>[^\"]+)\""],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "{{#if (equals depName 'GITLEAKS')}}gitleaks/gitleaks{{/if}}{{#if (equals depName 'TRIVY')}}aquasecurity/trivy{{/if}}{{#if (equals depName 'CONFTEST')}}open-policy-agent/conftest{{/if}}{{#if (equals depName 'ACTIONLINT')}}rhysd/actionlint{{/if}}",
+      "extractVersionTemplate": "^v?(?<version>.*)$"
+    }
+  ]
+}

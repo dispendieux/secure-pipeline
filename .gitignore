@@ -1,0 +1,4 @@
+.bin/
+.venv/
+*.sarif
+.secure-pipeline/

@@ -1,0 +1,3 @@
+FROM node:latest
+ADD https://example.com/install.sh /tmp/install.sh
+RUN npm ci

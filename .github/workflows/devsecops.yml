@@ -1,0 +1,196 @@
+# Workflow réutilisable : appelez-le depuis n'importe quel dépôt.
+#
+#   jobs:
+#     security:
+#       uses: dispendieux/secure-pipeline/.github/workflows/devsecops.yml@<sha>
+#       permissions:
+#         contents: read
+#         security-events: write
+#
+# Chaque job échoue (et bloque le merge) sur un problème grave.
+name: devsecops
+
+on:
+  workflow_call:
+    inputs:
+      trivy-severity:
+        description: Sévérités Trivy qui bloquent
+        type: string
+        default: CRITICAL,HIGH
+      pipeline-ref:
+        description: Révision de secure-pipeline (politiques et installeur)
+        type: string
+        default: main
+
+permissions: {}
+
+env:
+  PIPELINE_DIR: .secure-pipeline
+
+jobs:
+  secrets:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tout l'historique : un secret « supprimé » reste dans Git
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dispendieux/secure-pipeline
+          ref: ${{ inputs.pipeline-ref }}
+          path: ${{ env.PIPELINE_DIR }}
+          persist-credentials: false
+      - name: Installer Gitleaks (empreinte vérifiée)
+        run: "$PIPELINE_DIR/scripts/install-tools.sh gitleaks"
+      - name: Scanner l'historique complet
+        run: |
+          cfg=()
+          [ -f .gitleaks.toml ] && cfg=(--config .gitleaks.toml)
+          .bin/gitleaks git . "${cfg[@]}" --redact --no-banner \
+            --report-format sarif --report-path gitleaks.sarif
+      - name: Publier le SARIF
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sarif-gitleaks
+          path: gitleaks.sarif
+          if-no-files-found: ignore
+
+  sast:
+    name: Code (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    container:
+      image: semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40 # 1.189.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dispendieux/secure-pipeline
+          ref: ${{ inputs.pipeline-ref }}
+          path: ${{ env.PIPELINE_DIR }}
+          persist-credentials: false
+      - name: Analyse statique (OWASP Top 10 + règles maison)
+        run: |
+          semgrep scan \
+            --config p/owasp-top-ten --config p/javascript --config p/python \
+            --config "$PIPELINE_DIR/semgrep-rules" \
+            --exclude "$PIPELINE_DIR" --exclude tests/fixtures \
+            --metrics off --sarif --output semgrep.sarif \
+            --severity ERROR --error
+      - name: Publier le SARIF
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sarif-semgrep
+          path: semgrep.sarif
+          if-no-files-found: ignore
+
+  sca:
+    name: Dépendances et IaC (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dispendieux/secure-pipeline
+          ref: ${{ inputs.pipeline-ref }}
+          path: ${{ env.PIPELINE_DIR }}
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Installer Trivy (empreinte + signature Sigstore vérifiées)
+        run: "$PIPELINE_DIR/scripts/install-tools.sh trivy"
+      - name: Scanner dépendances, secrets de config et IaC
+        env:
+          SEVERITY: ${{ inputs.trivy-severity }}
+        run: |
+          .bin/trivy fs . \
+            --scanners vuln,misconfig \
+            --skip-dirs "$PIPELINE_DIR" --skip-dirs tests/fixtures \
+            --severity "$SEVERITY" --ignore-unfixed \
+            --format sarif --output trivy.sarif --exit-code 1
+      - name: Publier le SARIF
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sarif-trivy
+          path: trivy.sarif
+          if-no-files-found: ignore
+
+  policy:
+    name: Politiques (Conftest, actionlint, zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dispendieux/secure-pipeline
+          ref: ${{ inputs.pipeline-ref }}
+          path: ${{ env.PIPELINE_DIR }}
+          persist-credentials: false
+      - name: Installer les outils (empreintes vérifiées)
+        run: |
+          "$PIPELINE_DIR/scripts/install-tools.sh" conftest actionlint
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --no-deps --require-hashes -r "$PIPELINE_DIR/scripts/requirements-zizmor.txt"
+      - name: Workflows GitHub Actions (épinglage SHA, permissions, triggers dangereux)
+        run: |
+          shopt -s nullglob
+          files=(.github/workflows/*.yml .github/workflows/*.yaml)
+          [ ${#files[@]} -eq 0 ] && { echo "Aucun workflow."; exit 0; }
+          .bin/conftest test --policy "$PIPELINE_DIR/policy" --namespace workflows "${files[@]}"
+          .bin/actionlint "${files[@]}"
+          .venv/bin/zizmor --offline --min-severity medium .github/workflows
+      - name: Dockerfiles (utilisateur non root, images épinglées)
+        run: |
+          mapfile -t files < <(find . -path "./$PIPELINE_DIR" -prune -o -path ./tests/fixtures -prune -o -name 'Dockerfile*' -type f -print)
+          [ ${#files[@]} -eq 0 ] && { echo "Aucun Dockerfile."; exit 0; }
+          .bin/conftest test --policy "$PIPELINE_DIR/policy" --namespace docker --parser dockerfile "${files[@]}"
